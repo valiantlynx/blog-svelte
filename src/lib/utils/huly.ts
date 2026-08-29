@@ -479,11 +479,16 @@ export async function searchHulyDocuments(
 
 /**
  * Get the public link for a Huly document.
+ * Format: /workbench/{workspace}/document/{slugified-title}-{id}
  */
-export function getHulyPublicLink(documentId: string): string {
+export function getHulyPublicLink(documentId: string, title?: string): string {
 	const baseUrl = getHulyUrl();
 	const workspace = env.HULY_WORKSPACE ?? '';
-	return `${baseUrl}/workbench/${workspace}/documents/${documentId}`;
+	const slug = title
+		? title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+		: '';
+	const path = slug ? `${slug}-${documentId}` : documentId;
+	return `${baseUrl}/workbench/${workspace}/document/${path}`;
 }
 
 /**
