@@ -342,6 +342,83 @@ export async function fetchDocumentContent(
 }
 
 // ---------------------------------------------------------------------------
+// Labels / Tags - used for filtering publishable documents
+// ---------------------------------------------------------------------------
+
+interface HulyTagReference {
+	_id: string;
+	_class: string;
+	tag: string;
+	title: string;
+	attachedTo: string;
+	attachedToClass: string;
+	collection: string;
+	color: number;
+	[key: string]: unknown;
+}
+
+/**
+ * Fetch documents that have a specific label/tag applied.
+ *
+ * How it works:
+ *   1. Find TagReference entries where title matches and attachedToClass is Document
+ *   2. Collect the attachedTo IDs (document IDs)
+ *   3. Fetch those documents
+ *
+ * To use: create a tag called "publish" (or whatever you choose) in Huly
+ * and apply it to documents you want on the blog.
+ */
+export async function fetchPublishedDocuments(
+	tagName = 'publish',
+	limit = 50
+): Promise<HulyDocument[]> {
+	// Step 1: Find tag references on documents with matching title
+	const tagRefs = await findAll<HulyTagReference>(
+		'tags:class:TagReference',
+		{
+			attachedToClass: 'document:class:Document',
+			title: tagName
+		}
+	);
+
+	if (tagRefs.length === 0) return [];
+
+	// Step 2: Get the document IDs
+	const docIds = tagRefs.map((ref) => ref.attachedTo);
+
+	// Step 3: Fetch the actual documents
+	const docs = await findAll<HulyDocument>(
+		'document:class:Document',
+		{ _id: { $in: docIds } },
+		{ limit, sort: { modifiedOn: -1 } }
+	);
+
+	// REST API strips _id when queried by _id, so restore from the query
+	return docs.map((doc, i) => {
+		if (!doc._id && docIds[i]) {
+			doc._id = docIds[i];
+		}
+		return doc;
+	});
+}
+
+/**
+ * Check if a specific tag name exists for documents.
+ * Useful for checking if the "publish" tag has been set up.
+ */
+export async function hasDocumentTag(tagName: string): Promise<boolean> {
+	const tags = await findAll<{ _id: string; title: string }>(
+		'tags:class:TagElement',
+		{
+			title: tagName,
+			targetClass: 'document:class:Document'
+		},
+		{ limit: 1 }
+	);
+	return tags.length > 0;
+}
+
+// ---------------------------------------------------------------------------
 // ProseMirror JSON -> HTML converter
 // ---------------------------------------------------------------------------
 
