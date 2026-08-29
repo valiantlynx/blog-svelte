@@ -51,9 +51,11 @@ export const load: PageServerLoad = async ({ params }) => {
 		}
 	}
 
+	const isCard = !!card;
+
 	return {
 		document: { id: docId, title, modifiedOn, createdOn, comments, content: !!content },
 		htmlContent: content,
-		publicLink: getHulyPublicLink(docId, title)
+		publicLink: getHulyPublicLink(docId, title, isCard ? 'card' : 'document')
 	};
 };

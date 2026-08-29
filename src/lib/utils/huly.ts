@@ -620,15 +620,19 @@ export async function searchHulyDocuments(
 
 /**
  * Get the public link for a Huly document.
- * Format: /workbench/{workspace}/document/{slugified-title}-{id}
+ * Documents: /workbench/{workspace}/document/{slug}-{id}
+ * Cards:     /workbench/{workspace}/card/{id}
  */
-export function getHulyPublicLink(documentId: string, title?: string): string {
+export function getHulyPublicLink(id: string, title?: string, type: 'card' | 'document' = 'card'): string {
 	const baseUrl = getHulyUrl();
 	const workspace = env.HULY_WORKSPACE ?? '';
+	if (type === 'card') {
+		return `${baseUrl}/workbench/${workspace}/card/${id}`;
+	}
 	const slug = title
 		? title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 		: '';
-	const path = slug ? `${slug}-${documentId}` : documentId;
+	const path = slug ? `${slug}-${id}` : id;
 	return `${baseUrl}/workbench/${workspace}/document/${path}`;
 }
 
