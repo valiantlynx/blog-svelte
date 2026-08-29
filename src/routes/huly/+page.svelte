@@ -58,14 +58,6 @@
 			<p class="text-base-content/60 text-lg max-w-2xl">
 				Guides, tutorials, and documentation powered by Huly.
 			</p>
-			{#if data.showAll}
-				<div class="mt-4">
-					<a href="/huly" class="btn btn-sm btn-outline gap-1">
-						<Icon icon="mdi:filter" width="16" height="16" />
-						Show published only
-					</a>
-				</div>
-			{/if}
 		</div>
 	</div>
 
@@ -86,15 +78,15 @@
 					<p class="text-sm">{data.error}</p>
 				</div>
 			</div>
-		{:else if filteredDocs.length === 0 && !data.showAll}
-			<!-- No published documents - show setup guide -->
+		{:else if filteredDocs.length === 0}
+			<!-- No published cards -->
 			<div class="max-w-2xl mx-auto">
 				<div class="bg-base-200 rounded-2xl p-8 md:p-12">
 					<div class="text-center mb-8">
 						<Icon icon="mdi:tag-plus-outline" width="56" height="56" class="mx-auto text-primary mb-4" />
 						<h2 class="text-2xl font-bold mb-2">No published articles yet</h2>
 						<p class="text-base-content/60">
-							Tag documents in Huly with <code class="bg-base-300 px-2 py-0.5 rounded text-primary font-mono text-sm">publish</code> to show them here.
+							Tag cards in Huly with <code class="bg-base-300 px-2 py-0.5 rounded text-primary font-mono text-sm">publish</code> to show them here.
 						</p>
 					</div>
 
@@ -103,15 +95,15 @@
 					<ol class="steps steps-vertical w-full">
 						<li class="step">
 							<div class="text-left">
-								<p class="font-semibold">Open a document in Huly</p>
-								<p class="text-sm text-base-content/60">Navigate to any document you want to publish.</p>
+								<p class="font-semibold">Open a card in Huly</p>
+								<p class="text-sm text-base-content/60">Navigate to any Document card you want to publish.</p>
 							</div>
 						</li>
 						<li class="step">
 							<div class="text-left">
-								<p class="font-semibold">Add a label</p>
+								<p class="font-semibold">Add the "publish" tag</p>
 								<p class="text-sm text-base-content/60">
-									Click the labels/tags section and create or apply a tag called
+									Apply a Card Tag called
 									<code class="bg-base-300 px-1.5 py-0.5 rounded text-primary font-mono text-xs">publish</code>.
 								</p>
 							</div>
@@ -119,120 +111,79 @@
 						<li class="step">
 							<div class="text-left">
 								<p class="font-semibold">It appears here automatically</p>
-								<p class="text-sm text-base-content/60">Tagged documents will show up on this page as blog posts.</p>
+								<p class="text-sm text-base-content/60">Tagged cards will show up on this page as blog posts.</p>
 							</div>
 						</li>
 					</ol>
-
-					<div class="flex justify-center gap-3 mt-8">
-						<a href="/huly?all=true" class="btn btn-primary gap-2">
-							<Icon icon="mdi:eye" width="18" height="18" />
-							Preview all documents
-						</a>
-					</div>
 				</div>
 			</div>
 		{:else}
-			<!-- Teamspace filter tabs -->
-			{#if data.spaces.length > 0 && filteredDocs.length > 0}
-				<div class="tabs tabs-boxed bg-base-200 inline-flex mb-8">
-					<button
-						class="tab {selectedSpace === null ? 'tab-active' : ''}"
-						onclick={() => (selectedSpace = null)}
-					>
-						All ({data.items.length})
-					</button>
-					{#each data.spaces as ts}
-						{@const count = data.items.filter((d: any) => d.space === ts.id).length}
-						{#if count > 0}
-							<button
-								class="tab {selectedSpace === ts.id ? 'tab-active' : ''}"
-								onclick={() => (selectedSpace = ts.id)}
-							>
-								{ts.name} ({count})
-							</button>
-						{/if}
-					{/each}
-				</div>
-			{/if}
-
-			<!-- Documents grid -->
-			{#if filteredDocs.length === 0}
-				<div class="text-center py-20">
-					<Icon icon="mdi:file-document-outline" width="64" height="64" class="mx-auto text-base-content/20 mb-4" />
-					<p class="text-xl text-base-content/60">No documents in this category.</p>
-				</div>
-			{:else}
-				<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-					{#each filteredDocs as doc}
-						<a
-							href="/huly/{doc.id}"
-							class="group card bg-base-100 border border-base-300 hover:border-primary/50 hover:shadow-xl transition-all duration-300 overflow-hidden"
+			<!-- Space filter tabs -->
+			{#if data.spaces.length > 0}
+				{@const spacesWithCards = data.spaces.filter((s: any) => data.items.some((d: any) => d.space === s.id))}
+				{#if spacesWithCards.length > 1}
+					<div class="tabs tabs-boxed bg-base-200 inline-flex mb-8">
+						<button
+							class="tab {selectedSpace === null ? 'tab-active' : ''}"
+							onclick={() => (selectedSpace = null)}
 						>
-							<!-- Color accent bar -->
-							<div class="h-1.5 bg-gradient-to-r {getCardGradient(doc.title || '')}"></div>
-
-							<div class="card-body p-5">
-								<!-- Teamspace badge -->
-								{#if getSpaceName(doc.space)}
-									<div class="mb-2">
-										<span class="badge badge-ghost badge-sm">{getSpaceName(doc.space)}</span>
-									</div>
-								{/if}
-
-								<!-- Title -->
-								<h2 class="card-title text-lg group-hover:text-primary transition-colors line-clamp-2">
-									{doc.title || 'Untitled'}
-								</h2>
-
-								<!-- Metadata -->
-								<div class="flex items-center gap-2 text-xs text-base-content/50 mt-auto pt-4">
-									<Icon icon="mdi:clock-outline" width="14" height="14" />
-									<span>{formatDate(doc.modifiedOn)}</span>
-
-									{#if doc.comments}
-										<span class="mx-1">&middot;</span>
-										<Icon icon="mdi:comment-outline" width="14" height="14" />
-										<span>{doc.comments}</span>
-									{/if}
-
-									{#if doc.attachments}
-										<span class="mx-1">&middot;</span>
-										<Icon icon="mdi:paperclip" width="14" height="14" />
-										<span>{doc.attachments}</span>
-									{/if}
-
-									{#if doc.embeddings}
-										<span class="mx-1">&middot;</span>
-										<Icon icon="mdi:image-outline" width="14" height="14" />
-										<span>{doc.embeddings}</span>
-									{/if}
-								</div>
-
-								<!-- Read arrow -->
-								<div class="flex justify-end mt-2">
-									<span class="text-primary opacity-0 group-hover:opacity-100 transition-opacity text-sm flex items-center gap-1">
-										Read
-										<Icon icon="mdi:arrow-right" width="16" height="16" />
-									</span>
-								</div>
-							</div>
-						</a>
-					{/each}
-				</div>
-
-				<!-- Stats footer -->
-				<div class="mt-10 text-center text-sm text-base-content/30">
-					{filteredDocs.length} article{filteredDocs.length !== 1 ? 's' : ''}
-					{#if selectedSpace}
-						in {getSpaceName(selectedSpace)}
-					{/if}
-					{#if data.showAll}
-						&middot;
-						<a href="/huly" class="link link-primary">Show published only</a>
-					{/if}
-				</div>
+							All ({data.items.length})
+						</button>
+						{#each spacesWithCards as sp}
+							{@const count = data.items.filter((d: any) => d.space === sp.id).length}
+							<button
+								class="tab {selectedSpace === sp.id ? 'tab-active' : ''}"
+								onclick={() => (selectedSpace = sp.id)}
+							>
+								{sp.name} ({count})
+							</button>
+						{/each}
+					</div>
+				{/if}
 			{/if}
+
+			<!-- Cards grid -->
+			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+				{#each filteredDocs as doc}
+					<a
+						href="/huly/{doc.id}"
+						class="group card bg-base-100 border border-base-300 hover:border-primary/50 hover:shadow-xl transition-all duration-300 overflow-hidden"
+					>
+						<div class="h-1.5 bg-gradient-to-r {getCardGradient(doc.title || '')}"></div>
+
+						<div class="card-body p-5">
+							{#if getSpaceName(doc.space)}
+								<div class="mb-2">
+									<span class="badge badge-ghost badge-sm">{getSpaceName(doc.space)}</span>
+								</div>
+							{/if}
+
+							<h2 class="card-title text-lg group-hover:text-primary transition-colors line-clamp-2">
+								{doc.title || 'Untitled'}
+							</h2>
+
+							<div class="flex items-center gap-2 text-xs text-base-content/50 mt-auto pt-4">
+								<Icon icon="mdi:clock-outline" width="14" height="14" />
+								<span>{formatDate(doc.modifiedOn)}</span>
+							</div>
+
+							<div class="flex justify-end mt-2">
+								<span class="text-primary opacity-0 group-hover:opacity-100 transition-opacity text-sm flex items-center gap-1">
+									Read
+									<Icon icon="mdi:arrow-right" width="16" height="16" />
+								</span>
+							</div>
+						</div>
+					</a>
+				{/each}
+			</div>
+
+			<div class="mt-10 text-center text-sm text-base-content/30">
+				{filteredDocs.length} article{filteredDocs.length !== 1 ? 's' : ''}
+				{#if selectedSpace}
+					in {getSpaceName(selectedSpace)}
+				{/if}
+			</div>
 		{/if}
 	</div>
 </div>

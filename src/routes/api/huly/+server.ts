@@ -1,9 +1,9 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import {
-	fetchHulyDocuments,
-	fetchHulyTeamspaces,
-	searchHulyDocuments,
+	fetchPublishedCards,
+	fetchCardSpaces,
+	searchCards,
 	invalidateHulyToken
 } from '$lib/utils/huly';
 
@@ -11,39 +11,36 @@ import {
  * GET /api/huly
  *
  * Query params:
- *   ?action=documents       – List all documents (default)
- *   ?action=teamspaces      – List all teamspaces
- *   ?action=search&q=term   – Search documents by title
- *   ?teamspace=id           – Filter documents by teamspace
+ *   ?action=published       – List published cards (default)
+ *   ?action=spaces          – List card spaces
+ *   ?action=search&q=term   – Search cards by title
  *   ?limit=20               – Limit results
  */
 export const GET: RequestHandler = async ({ url }) => {
-	const action = url.searchParams.get('action') || 'documents';
-	const teamspace = url.searchParams.get('teamspace') || undefined;
+	const action = url.searchParams.get('action') || 'published';
 	const query = url.searchParams.get('q') || '';
 	const limit = parseInt(url.searchParams.get('limit') || '50', 10);
 
 	try {
 		switch (action) {
-			case 'teamspaces': {
-				const teamspaces = await fetchHulyTeamspaces();
-				return json({ success: true, data: teamspaces });
+			case 'spaces': {
+				const spaces = await fetchCardSpaces();
+				return json({ success: true, data: spaces });
 			}
 			case 'search': {
 				if (!query) {
 					throw error(400, 'Missing search query parameter "q"');
 				}
-				const results = await searchHulyDocuments(query, limit);
+				const results = await searchCards(query, limit);
 				return json({ success: true, data: results });
 			}
-			case 'documents':
+			case 'published':
 			default: {
-				const documents = await fetchHulyDocuments(teamspace, limit);
-				return json({ success: true, data: documents });
+				const cards = await fetchPublishedCards('publish', limit);
+				return json({ success: true, data: cards });
 			}
 		}
 	} catch (err: unknown) {
-		// Invalidate token on auth errors so next request re-authenticates
 		if (err instanceof Error && err.message.includes('401')) {
 			invalidateHulyToken();
 		}
