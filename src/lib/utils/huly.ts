@@ -202,35 +202,8 @@ async function getPublishTagId(tagName = 'publish'): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
-// Internal: Content rendering (uses TipTap's generateHTML)
+// Internal: Content rendering (ProseMirror JSON -> HTML)
 // ---------------------------------------------------------------------------
-
-import { generateHTML } from '@tiptap/html';
-import StarterKit from '@tiptap/starter-kit';
-import Image from '@tiptap/extension-image';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
-import Highlight from '@tiptap/extension-highlight';
-import Underline from '@tiptap/extension-underline';
-import Link from '@tiptap/extension-link';
-import Table from '@tiptap/extension-table';
-import TableRow from '@tiptap/extension-table-row';
-import TableCell from '@tiptap/extension-table-cell';
-import TableHeader from '@tiptap/extension-table-header';
-
-const extensions = [
-	StarterKit,
-	Image,
-	TaskList,
-	TaskItem,
-	Highlight,
-	Underline,
-	Link,
-	Table,
-	TableRow,
-	TableCell,
-	TableHeader
-];
 
 async function fetchContentJson(contentRef: string): Promise<Record<string, unknown> | null> {
 	try {
@@ -248,47 +221,53 @@ async function fetchContentJson(contentRef: string): Promise<Record<string, unkn
 	}
 }
 
-function contentToHtml(json: Record<string, unknown>, imageBaseUrl: string): string {
-	// Rewrite Huly image file-id references to full URLs
-	const rewritten = rewriteImageRefs(json, imageBaseUrl);
+type PMNode = { type: string; content?: PMNode[]; text?: string; attrs?: Record<string, unknown>; marks?: PMMark[] };
+type PMMark = { type: string; attrs?: Record<string, unknown> };
 
-	try {
-		return generateHTML(rewritten as Parameters<typeof generateHTML>[0], extensions);
-	} catch (err) {
-		console.error('TipTap generateHTML failed:', err);
-		return '';
+function contentToHtml(node: PMNode, imgBase: string): string {
+	if (node.type === 'text') {
+		let t = node.text?.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') ?? '';
+		for (const m of node.marks ?? []) t = wrapMark(t, m);
+		return t;
+	}
+	const c = (node.content ?? []).map((n) => contentToHtml(n, imgBase)).join('');
+	switch (node.type) {
+		case 'doc': return c;
+		case 'paragraph': return `<p>${c || '<br>'}</p>`;
+		case 'heading': return `<h${node.attrs?.level ?? 1}>${c}</h${node.attrs?.level ?? 1}>`;
+		case 'bulletList': return `<ul>${c}</ul>`;
+		case 'orderedList': return `<ol>${c}</ol>`;
+		case 'listItem': return `<li>${c}</li>`;
+		case 'todoList': return `<ul class="todo-list">${c}</ul>`;
+		case 'todoItem': return `<li class="todo-item"><input type="checkbox" ${node.attrs?.checked ? 'checked' : ''} disabled />${c}</li>`;
+		case 'blockquote': return `<blockquote>${c}</blockquote>`;
+		case 'codeBlock': return `<pre><code class="language-${node.attrs?.language ?? ''}">${c}</code></pre>`;
+		case 'horizontalRule': return '<hr />';
+		case 'hardBreak': return '<br />';
+		case 'image': {
+			const fid = node.attrs?.['file-id'] as string;
+			const src = fid ? `${imgBase}${fid}` : (node.attrs?.src as string ?? '');
+			return `<img src="${src}" alt="" style="max-width:100%" loading="lazy" />`;
+		}
+		case 'table': return `<table>${c}</table>`;
+		case 'tableRow': return `<tr>${c}</tr>`;
+		case 'tableCell': return `<td>${c}</td>`;
+		case 'tableHeader': return `<th>${c}</th>`;
+		default: return c;
 	}
 }
 
-/**
- * Walk the ProseMirror JSON and replace image `file-id` attrs
- * with a full `src` URL pointing to Huly's file storage.
- */
-function rewriteImageRefs(
-	node: Record<string, unknown>,
-	imageBaseUrl: string
-): Record<string, unknown> {
-	if (node.type === 'image' && node.attrs) {
-		const attrs = node.attrs as Record<string, unknown>;
-		const fileId = attrs['file-id'] as string;
-		if (fileId && !attrs.src) {
-			return {
-				...node,
-				attrs: { ...attrs, src: `${imageBaseUrl}${fileId}` }
-			};
-		}
+function wrapMark(t: string, m: PMMark): string {
+	switch (m.type) {
+		case 'bold': return `<strong>${t}</strong>`;
+		case 'italic': return `<em>${t}</em>`;
+		case 'underline': return `<u>${t}</u>`;
+		case 'strike': return `<s>${t}</s>`;
+		case 'code': return `<code>${t}</code>`;
+		case 'link': return `<a href="${m.attrs?.href ?? '#'}" target="_blank" rel="noopener">${t}</a>`;
+		case 'highlight': return `<mark>${t}</mark>`;
+		default: return t;
 	}
-
-	if (Array.isArray(node.content)) {
-		return {
-			...node,
-			content: node.content.map((child: Record<string, unknown>) =>
-				rewriteImageRefs(child, imageBaseUrl)
-			)
-		};
-	}
-
-	return node;
 }
 
 // ---------------------------------------------------------------------------
@@ -344,7 +323,7 @@ export async function fetchCardContent(card: HulyCard): Promise<string> {
 	const auth = await authenticate(baseUrl);
 	const imageBaseUrl = `${baseUrl}/files?workspace=${auth.workspaceId}&file=`;
 
-	return contentToHtml(json, imageBaseUrl);
+	return contentToHtml(json as PMNode, imageBaseUrl);
 }
 
 /**
