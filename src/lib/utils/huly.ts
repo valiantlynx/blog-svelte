@@ -202,23 +202,37 @@ async function getPublishTagId(tagName = 'publish'): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
-// Internal: Content rendering
+// Internal: Content rendering (uses TipTap's generateHTML)
 // ---------------------------------------------------------------------------
 
-interface ProseMirrorNode {
-	type: string;
-	content?: ProseMirrorNode[];
-	text?: string;
-	attrs?: Record<string, unknown>;
-	marks?: ProseMirrorMark[];
-}
+import { generateHTML } from '@tiptap/html';
+import StarterKit from '@tiptap/starter-kit';
+import Image from '@tiptap/extension-image';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import Highlight from '@tiptap/extension-highlight';
+import Underline from '@tiptap/extension-underline';
+import Link from '@tiptap/extension-link';
+import Table from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
 
-interface ProseMirrorMark {
-	type: string;
-	attrs?: Record<string, unknown>;
-}
+const extensions = [
+	StarterKit,
+	Image,
+	TaskList,
+	TaskItem,
+	Highlight,
+	Underline,
+	Link,
+	Table,
+	TableRow,
+	TableCell,
+	TableHeader
+];
 
-async function fetchContentJson(contentRef: string): Promise<ProseMirrorNode | null> {
+async function fetchContentJson(contentRef: string): Promise<Record<string, unknown> | null> {
 	try {
 		const baseUrl = getHulyUrl();
 		const auth = await authenticate(baseUrl);
@@ -234,105 +248,47 @@ async function fetchContentJson(contentRef: string): Promise<ProseMirrorNode | n
 	}
 }
 
-function prosemirrorToHtml(node: ProseMirrorNode, imageBaseUrl: string): string {
-	if (node.type === 'text') {
-		let text = escapeHtml(node.text ?? '');
-		if (node.marks) {
-			for (const mark of node.marks) {
-				text = applyMark(text, mark);
-			}
-		}
-		return text;
-	}
+function contentToHtml(json: Record<string, unknown>, imageBaseUrl: string): string {
+	// Rewrite Huly image file-id references to full URLs
+	const rewritten = rewriteImageRefs(json, imageBaseUrl);
 
-	const children = (node.content ?? [])
-		.map((child) => prosemirrorToHtml(child, imageBaseUrl))
-		.join('');
-
-	switch (node.type) {
-		case 'doc':
-			return children;
-		case 'paragraph':
-			return `<p>${children || '<br>'}</p>`;
-		case 'heading': {
-			const level = (node.attrs?.level as number) ?? 1;
-			return `<h${level}>${children}</h${level}>`;
-		}
-		case 'bulletList':
-			return `<ul>${children}</ul>`;
-		case 'orderedList':
-			return `<ol>${children}</ol>`;
-		case 'listItem':
-			return `<li>${children}</li>`;
-		case 'todoList':
-			return `<ul class="todo-list">${children}</ul>`;
-		case 'todoItem': {
-			const checked = node.attrs?.checked ? 'checked' : '';
-			return `<li class="todo-item"><input type="checkbox" ${checked} disabled />${children}</li>`;
-		}
-		case 'blockquote':
-			return `<blockquote>${children}</blockquote>`;
-		case 'codeBlock': {
-			const lang = (node.attrs?.language as string) ?? '';
-			return `<pre><code class="language-${lang}">${children}</code></pre>`;
-		}
-		case 'horizontalRule':
-			return '<hr />';
-		case 'hardBreak':
-			return '<br />';
-		case 'image': {
-			const fileId = node.attrs?.['file-id'] as string;
-			const width = node.attrs?.width as number;
-			const src = fileId ? `${imageBaseUrl}${fileId}` : (node.attrs?.src as string ?? '');
-			const widthAttr = width ? ` style="max-width:${Math.min(width, 800)}px;width:100%"` : '';
-			return `<img src="${src}" alt=""${widthAttr} loading="lazy" />`;
-		}
-		case 'table':
-			return `<table>${children}</table>`;
-		case 'tableRow':
-			return `<tr>${children}</tr>`;
-		case 'tableCell':
-			return `<td>${children}</td>`;
-		case 'tableHeader':
-			return `<th>${children}</th>`;
-		default:
-			return children || '';
+	try {
+		return generateHTML(rewritten as Parameters<typeof generateHTML>[0], extensions);
+	} catch (err) {
+		console.error('TipTap generateHTML failed:', err);
+		return '';
 	}
 }
 
-function applyMark(text: string, mark: ProseMirrorMark): string {
-	switch (mark.type) {
-		case 'bold':
-			return `<strong>${text}</strong>`;
-		case 'italic':
-			return `<em>${text}</em>`;
-		case 'underline':
-			return `<u>${text}</u>`;
-		case 'strike':
-			return `<s>${text}</s>`;
-		case 'code':
-			return `<code>${text}</code>`;
-		case 'link': {
-			const href = (mark.attrs?.href as string) ?? '#';
-			return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${text}</a>`;
+/**
+ * Walk the ProseMirror JSON and replace image `file-id` attrs
+ * with a full `src` URL pointing to Huly's file storage.
+ */
+function rewriteImageRefs(
+	node: Record<string, unknown>,
+	imageBaseUrl: string
+): Record<string, unknown> {
+	if (node.type === 'image' && node.attrs) {
+		const attrs = node.attrs as Record<string, unknown>;
+		const fileId = attrs['file-id'] as string;
+		if (fileId && !attrs.src) {
+			return {
+				...node,
+				attrs: { ...attrs, src: `${imageBaseUrl}${fileId}` }
+			};
 		}
-		case 'highlight': {
-			const color = (mark.attrs?.color as string) ?? '';
-			return color
-				? `<mark style="background-color:${color}">${text}</mark>`
-				: `<mark>${text}</mark>`;
-		}
-		default:
-			return text;
 	}
-}
 
-function escapeHtml(text: string): string {
-	return text
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
+	if (Array.isArray(node.content)) {
+		return {
+			...node,
+			content: node.content.map((child: Record<string, unknown>) =>
+				rewriteImageRefs(child, imageBaseUrl)
+			)
+		};
+	}
+
+	return node;
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +344,7 @@ export async function fetchCardContent(card: HulyCard): Promise<string> {
 	const auth = await authenticate(baseUrl);
 	const imageBaseUrl = `${baseUrl}/files?workspace=${auth.workspaceId}&file=`;
 
-	return prosemirrorToHtml(json, imageBaseUrl);
+	return contentToHtml(json, imageBaseUrl);
 }
 
 /**
