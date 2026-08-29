@@ -8,11 +8,15 @@ export const load: PageServerLoad = async ({ params }) => {
 		throw error(503, 'Huly integration is not configured');
 	}
 
-	const doc = await fetchHulyDocument(params.docId);
+	const docId = params.docId;
+	const doc = await fetchHulyDocument(docId);
 
 	if (!doc) {
 		throw error(404, 'Document not found');
 	}
+
+	// REST API strips _id when queried by it, so ensure it's set
+	doc._id = doc._id || docId;
 
 	// Try to fetch the rendered content
 	let htmlContent = '';
@@ -23,8 +27,8 @@ export const load: PageServerLoad = async ({ params }) => {
 	}
 
 	return {
-		document: { ...doc, id: doc._id },
+		document: { ...doc, id: docId },
 		htmlContent,
-		publicLink: getHulyPublicLink(doc._id)
+		publicLink: getHulyPublicLink(docId)
 	};
 };
