@@ -17,7 +17,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	// Try to fetch the rendered content
 	let htmlContent = '';
 	try {
-		htmlContent = await fetchDocumentContent(doc, 'html');
+		htmlContent = await fetchDocumentContent(doc);
 	} catch (err) {
 		console.error('Failed to fetch document content:', err);
 	}

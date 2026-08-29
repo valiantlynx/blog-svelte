@@ -292,56 +292,175 @@ export async function fetchHulyTeamspaces(): Promise<HulyTeamspace[]> {
 }
 
 /**
- * Fetch the markup content of a document as HTML.
+ * Fetch the raw ProseMirror JSON content of a document.
  *
- * The collaborator service stores document content. We try to fetch it
- * via the collaborator's HTTP endpoint. If that fails, we return the
- * raw content reference for the caller to handle.
+ * Content is stored as a blob in Huly's file storage, accessible via:
+ *   GET {HULY_URL}/files?workspace={workspaceId}&file={contentRef}
+ *
+ * Returns the ProseMirror document JSON, or null if unavailable.
  */
-export async function fetchDocumentContent(
-	doc: HulyDocument,
-	format: 'html' | 'markdown' = 'html'
-): Promise<string> {
-	if (!doc.content) return '';
+export async function fetchDocumentContentJson(
+	doc: HulyDocument
+): Promise<ProseMirrorNode | null> {
+	if (!doc.content) return null;
 
 	try {
 		const baseUrl = getHulyUrl();
 		const auth = await authenticate(baseUrl);
-		const config = await loadServerConfig(baseUrl);
 
-		// The collaborator URL is typically wss:// - convert to https://
-		const collabWs = config.COLLABORATOR_URL;
-		if (!collabWs) return doc.content;
+		const contentRes = await fetch(
+			`${baseUrl}/files?workspace=${auth.workspaceId}&file=${doc.content}`,
+			{ headers: { Authorization: `Bearer ${auth.token}` } }
+		);
 
-		const collabUrl = collabWs.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+		if (!contentRes.ok) return null;
 
-		// Try different possible collaborator HTTP endpoints
-		const endpoints = [
-			`${collabUrl}/api/v1/content/${auth.workspaceId}/${doc.content}?format=${format}`,
-			`${collabUrl}/content/${auth.workspaceId}/${doc.content}?format=${format}`,
-			`${baseUrl}/_collaborator/api/v1/content/${auth.workspaceId}/${doc.content}?format=${format}`
-		];
+		return await contentRes.json();
+	} catch (err) {
+		console.error('Failed to fetch document content:', err);
+		return null;
+	}
+}
 
-		for (const endpoint of endpoints) {
-			try {
-				const contentRes = await fetch(endpoint, {
-					headers: { Authorization: `Bearer ${auth.token}` }
-				});
+/**
+ * Fetch the document content as rendered HTML.
+ *
+ * Fetches the ProseMirror JSON from Huly's file storage and converts
+ * it to HTML server-side.
+ */
+export async function fetchDocumentContent(
+	doc: HulyDocument
+): Promise<string> {
+	const json = await fetchDocumentContentJson(doc);
+	if (!json) return '';
 
-				if (contentRes.ok) {
-					const text = await contentRes.text();
-					if (text && text.length > 0) return text;
-				}
-			} catch {
-				// Try next endpoint
+	const baseUrl = getHulyUrl();
+	const auth = await authenticate(baseUrl);
+	const imageBaseUrl = `${baseUrl}/files?workspace=${auth.workspaceId}&file=`;
+
+	return prosemirrorToHtml(json, imageBaseUrl);
+}
+
+// ---------------------------------------------------------------------------
+// ProseMirror JSON -> HTML converter
+// ---------------------------------------------------------------------------
+
+interface ProseMirrorNode {
+	type: string;
+	content?: ProseMirrorNode[];
+	text?: string;
+	attrs?: Record<string, unknown>;
+	marks?: ProseMirrorMark[];
+}
+
+interface ProseMirrorMark {
+	type: string;
+	attrs?: Record<string, unknown>;
+}
+
+/**
+ * Convert ProseMirror JSON to HTML string.
+ */
+function prosemirrorToHtml(node: ProseMirrorNode, imageBaseUrl: string): string {
+	if (node.type === 'text') {
+		let text = escapeHtml(node.text ?? '');
+		if (node.marks) {
+			for (const mark of node.marks) {
+				text = applyMark(text, mark);
 			}
 		}
-	} catch (err) {
-		console.error('Failed to fetch document content from collaborator:', err);
+		return text;
 	}
 
-	// Fallback: return the content reference as-is
-	return doc.content;
+	const children = (node.content ?? [])
+		.map((child) => prosemirrorToHtml(child, imageBaseUrl))
+		.join('');
+
+	switch (node.type) {
+		case 'doc':
+			return children;
+		case 'paragraph':
+			return `<p>${children || '<br>'}</p>`;
+		case 'heading': {
+			const level = (node.attrs?.level as number) ?? 1;
+			return `<h${level}>${children}</h${level}>`;
+		}
+		case 'bulletList':
+			return `<ul>${children}</ul>`;
+		case 'orderedList':
+			return `<ol>${children}</ol>`;
+		case 'listItem':
+			return `<li>${children}</li>`;
+		case 'todoList':
+			return `<ul class="todo-list">${children}</ul>`;
+		case 'todoItem': {
+			const checked = node.attrs?.checked ? 'checked' : '';
+			return `<li class="todo-item"><input type="checkbox" ${checked} disabled />${children}</li>`;
+		}
+		case 'blockquote':
+			return `<blockquote>${children}</blockquote>`;
+		case 'codeBlock': {
+			const lang = (node.attrs?.language as string) ?? '';
+			return `<pre><code class="language-${lang}">${children}</code></pre>`;
+		}
+		case 'horizontalRule':
+			return '<hr />';
+		case 'hardBreak':
+			return '<br />';
+		case 'image': {
+			const fileId = node.attrs?.['file-id'] as string;
+			const width = node.attrs?.width as number;
+			const src = fileId ? `${imageBaseUrl}${fileId}` : (node.attrs?.src as string ?? '');
+			const widthAttr = width ? ` style="max-width:${Math.min(width, 800)}px;width:100%"` : '';
+			return `<img src="${src}" alt=""${widthAttr} loading="lazy" />`;
+		}
+		case 'table':
+			return `<table>${children}</table>`;
+		case 'tableRow':
+			return `<tr>${children}</tr>`;
+		case 'tableCell':
+			return `<td>${children}</td>`;
+		case 'tableHeader':
+			return `<th>${children}</th>`;
+		default:
+			// Unknown node type: render children or empty
+			return children || '';
+	}
+}
+
+function applyMark(text: string, mark: ProseMirrorMark): string {
+	switch (mark.type) {
+		case 'bold':
+			return `<strong>${text}</strong>`;
+		case 'italic':
+			return `<em>${text}</em>`;
+		case 'underline':
+			return `<u>${text}</u>`;
+		case 'strike':
+			return `<s>${text}</s>`;
+		case 'code':
+			return `<code>${text}</code>`;
+		case 'link': {
+			const href = (mark.attrs?.href as string) ?? '#';
+			return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${text}</a>`;
+		}
+		case 'highlight': {
+			const color = (mark.attrs?.color as string) ?? '';
+			return color
+				? `<mark style="background-color:${color}">${text}</mark>`
+				: `<mark>${text}</mark>`;
+		}
+		default:
+			return text;
+	}
+}
+
+function escapeHtml(text: string): string {
+	return text
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;');
 }
 
 /**
