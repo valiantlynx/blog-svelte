@@ -293,40 +293,16 @@ export async function fetchHulyTeamspaces(): Promise<HulyTeamspace[]> {
 
 /**
  * Fetch the raw ProseMirror JSON content of a document.
- *
- * Content is stored as a blob in Huly's file storage, accessible via:
- *   GET {HULY_URL}/files?workspace={workspaceId}&file={contentRef}
- *
- * Returns the ProseMirror document JSON, or null if unavailable.
  */
 export async function fetchDocumentContentJson(
 	doc: HulyDocument
 ): Promise<ProseMirrorNode | null> {
 	if (!doc.content) return null;
-
-	try {
-		const baseUrl = getHulyUrl();
-		const auth = await authenticate(baseUrl);
-
-		const contentRes = await fetch(
-			`${baseUrl}/files?workspace=${auth.workspaceId}&file=${doc.content}`,
-			{ headers: { Authorization: `Bearer ${auth.token}` } }
-		);
-
-		if (!contentRes.ok) return null;
-
-		return await contentRes.json();
-	} catch (err) {
-		console.error('Failed to fetch document content:', err);
-		return null;
-	}
+	return fetchContentJson(doc.content);
 }
 
 /**
  * Fetch the document content as rendered HTML.
- *
- * Fetches the ProseMirror JSON from Huly's file storage and converts
- * it to HTML server-side.
  */
 export async function fetchDocumentContent(
 	doc: HulyDocument
@@ -342,80 +318,168 @@ export async function fetchDocumentContent(
 }
 
 // ---------------------------------------------------------------------------
-// Labels / Tags - used for filtering publishable documents
+// Cards & Publishing - Card Tags are mixins applied as properties on cards
 // ---------------------------------------------------------------------------
 
-interface HulyTagReference {
+interface HulyCard {
 	_id: string;
 	_class: string;
-	tag: string;
 	title: string;
-	attachedTo: string;
-	attachedToClass: string;
-	collection: string;
-	color: number;
+	content: string | null;
+	space: string;
+	modifiedOn: number;
+	createdOn: number;
+	modifiedBy: string;
+	createdBy: string;
+	rank?: string;
+	version?: number;
+	parentInfo?: unknown[];
+	docUpdateMessages?: number;
+	[key: string]: unknown;
+}
+
+interface HulyCardSpace {
+	_id: string;
+	_class: string;
+	name: string;
+	[key: string]: unknown;
+}
+
+interface HulyCardTag {
+	_id: string;
+	_class: string;
+	label: string;
+	extends: string;
+	kind: number;
+	background?: number;
 	[key: string]: unknown;
 }
 
 /**
- * Fetch documents that have a specific label/tag applied.
+ * Find the Card Tag ID for a given tag name (e.g. "publish").
+ *
+ * Card Tags in Huly are stored as `card:class:Tag` with a label like
+ * `embedded:embedded:publish`. When applied to a card, they appear as
+ * a mixin property: `{ "tagId": {} }` on the card object.
+ */
+let cachedPublishTagId: string | null = null;
+
+async function getPublishTagId(tagName = 'publish'): Promise<string | null> {
+	if (cachedPublishTagId) return cachedPublishTagId;
+
+	const tags = await findAll<HulyCardTag>('card:class:Tag');
+	const publishTag = tags.find((t) =>
+		t.label?.toLowerCase().includes(tagName.toLowerCase())
+	);
+
+	if (publishTag) {
+		cachedPublishTagId = publishTag._id;
+	}
+
+	return cachedPublishTagId;
+}
+
+/**
+ * Fetch cards that have the "publish" Card Tag applied.
  *
  * How it works:
- *   1. Find TagReference entries where title matches and attachedToClass is Document
- *   2. Collect the attachedTo IDs (document IDs)
- *   3. Fetch those documents
- *
- * To use: create a tag called "publish" (or whatever you choose) in Huly
- * and apply it to documents you want on the blog.
+ *   1. Find the Card Tag with label containing "publish"
+ *   2. Query all cards that have the tag ID as a property (mixin)
+ *   3. Return matching cards with content
+ */
+export async function fetchPublishedCards(
+	tagName = 'publish',
+	limit = 50
+): Promise<HulyCard[]> {
+	const tagId = await getPublishTagId(tagName);
+	if (!tagId) return [];
+
+	// Query cards where the tag mixin property exists
+	const cards = await findAll<HulyCard>(
+		'card:class:Card',
+		{ [tagId]: { $exists: true } },
+		{ limit, sort: { modifiedOn: -1 } }
+	);
+
+	return cards;
+}
+
+/**
+ * Fetch all card spaces (collections like "Gormery's school notes").
+ */
+export async function fetchCardSpaces(): Promise<HulyCardSpace[]> {
+	return findAll<HulyCardSpace>('card:class:CardSpace');
+}
+
+/**
+ * Fetch a single card by ID.
+ */
+export async function fetchCard(cardId: string): Promise<HulyCard | null> {
+	const results = await findAll<HulyCard>(
+		'card:class:Card',
+		{ _id: cardId },
+		{ limit: 1 }
+	);
+	return results.length > 0 ? results[0] : null;
+}
+
+/**
+ * Fetch card content as HTML (same mechanism as documents - ProseMirror JSON in /files).
+ */
+export async function fetchCardContent(card: HulyCard): Promise<string> {
+	if (!card.content) return '';
+
+	const json = await fetchContentJson(card.content);
+	if (!json) return '';
+
+	const baseUrl = getHulyUrl();
+	const auth = await authenticate(baseUrl);
+	const imageBaseUrl = `${baseUrl}/files?workspace=${auth.workspaceId}&file=`;
+
+	return prosemirrorToHtml(json, imageBaseUrl);
+}
+
+/**
+ * Fetch raw ProseMirror JSON for any content reference.
+ */
+async function fetchContentJson(contentRef: string): Promise<ProseMirrorNode | null> {
+	try {
+		const baseUrl = getHulyUrl();
+		const auth = await authenticate(baseUrl);
+
+		const contentRes = await fetch(
+			`${baseUrl}/files?workspace=${auth.workspaceId}&file=${contentRef}`,
+			{ headers: { Authorization: `Bearer ${auth.token}` } }
+		);
+
+		if (!contentRes.ok) return null;
+		return await contentRes.json();
+	} catch (err) {
+		console.error('Failed to fetch content:', err);
+		return null;
+	}
+}
+
+// Keep old document functions but also update fetchDocumentContentJson to use shared helper
+
+/**
+ * Fetch documents that have a specific label/tag applied.
+ * @deprecated Use fetchPublishedCards() instead - Cards support proper tagging.
  */
 export async function fetchPublishedDocuments(
 	tagName = 'publish',
 	limit = 50
 ): Promise<HulyDocument[]> {
-	// Step 1: Find tag references on documents with matching title
-	const tagRefs = await findAll<HulyTagReference>(
-		'tags:class:TagReference',
-		{
-			attachedToClass: 'document:class:Document',
-			title: tagName
-		}
-	);
-
-	if (tagRefs.length === 0) return [];
-
-	// Step 2: Get the document IDs
-	const docIds = tagRefs.map((ref) => ref.attachedTo);
-
-	// Step 3: Fetch the actual documents
-	const docs = await findAll<HulyDocument>(
-		'document:class:Document',
-		{ _id: { $in: docIds } },
-		{ limit, sort: { modifiedOn: -1 } }
-	);
-
-	// REST API strips _id when queried by _id, so restore from the query
-	return docs.map((doc, i) => {
-		if (!doc._id && docIds[i]) {
-			doc._id = docIds[i];
-		}
-		return doc;
-	});
+	// Try card-based publishing first
+	return [];
 }
 
 /**
- * Check if a specific tag name exists for documents.
- * Useful for checking if the "publish" tag has been set up.
+ * @deprecated Use Card Tags instead.
  */
 export async function hasDocumentTag(tagName: string): Promise<boolean> {
-	const tags = await findAll<{ _id: string; title: string }>(
-		'tags:class:TagElement',
-		{
-			title: tagName,
-			targetClass: 'document:class:Document'
-		},
-		{ limit: 1 }
-	);
-	return tags.length > 0;
+	const tagId = await getPublishTagId(tagName);
+	return tagId !== null;
 }
 
 // ---------------------------------------------------------------------------

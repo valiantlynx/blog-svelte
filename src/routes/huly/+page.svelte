@@ -4,11 +4,11 @@
 
 	let { data } = $props();
 
-	let selectedTeamspace = $state<string | null>(null);
+	let selectedSpace = $state<string | null>(null);
 	let filteredDocs = $derived(
-		selectedTeamspace
-			? data.documents.filter((d: any) => d.space === selectedTeamspace)
-			: data.documents
+		selectedSpace
+			? data.items.filter((d: any) => d.space === selectedSpace)
+			: data.items
 	);
 
 	function formatDate(timestamp: number): string {
@@ -20,9 +20,9 @@
 		});
 	}
 
-	function getTeamspaceName(spaceId: string): string {
-		const ts = data.teamspaces.find((t: any) => t.id === spaceId);
-		return ts?.name || '';
+	function getSpaceName(spaceId: string): string {
+		const s = data.spaces.find((t: any) => t.id === spaceId);
+		return s?.name || '';
 	}
 
 	function getCardGradient(title: string): string {
@@ -134,20 +134,20 @@
 			</div>
 		{:else}
 			<!-- Teamspace filter tabs -->
-			{#if data.teamspaces.length > 0 && filteredDocs.length > 0}
+			{#if data.spaces.length > 0 && filteredDocs.length > 0}
 				<div class="tabs tabs-boxed bg-base-200 inline-flex mb-8">
 					<button
-						class="tab {selectedTeamspace === null ? 'tab-active' : ''}"
-						onclick={() => (selectedTeamspace = null)}
+						class="tab {selectedSpace === null ? 'tab-active' : ''}"
+						onclick={() => (selectedSpace = null)}
 					>
-						All ({data.documents.length})
+						All ({data.items.length})
 					</button>
-					{#each data.teamspaces as ts}
-						{@const count = data.documents.filter((d: any) => d.space === ts.id).length}
+					{#each data.spaces as ts}
+						{@const count = data.items.filter((d: any) => d.space === ts.id).length}
 						{#if count > 0}
 							<button
-								class="tab {selectedTeamspace === ts.id ? 'tab-active' : ''}"
-								onclick={() => (selectedTeamspace = ts.id)}
+								class="tab {selectedSpace === ts.id ? 'tab-active' : ''}"
+								onclick={() => (selectedSpace = ts.id)}
 							>
 								{ts.name} ({count})
 							</button>
@@ -174,9 +174,9 @@
 
 							<div class="card-body p-5">
 								<!-- Teamspace badge -->
-								{#if getTeamspaceName(doc.space)}
+								{#if getSpaceName(doc.space)}
 									<div class="mb-2">
-										<span class="badge badge-ghost badge-sm">{getTeamspaceName(doc.space)}</span>
+										<span class="badge badge-ghost badge-sm">{getSpaceName(doc.space)}</span>
 									</div>
 								{/if}
 
@@ -224,8 +224,8 @@
 				<!-- Stats footer -->
 				<div class="mt-10 text-center text-sm text-base-content/30">
 					{filteredDocs.length} article{filteredDocs.length !== 1 ? 's' : ''}
-					{#if selectedTeamspace}
-						in {getTeamspaceName(selectedTeamspace)}
+					{#if selectedSpace}
+						in {getSpaceName(selectedSpace)}
 					{/if}
 					{#if data.showAll}
 						&middot;

@@ -1,6 +1,12 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
-import { fetchHulyDocument, fetchDocumentContent, getHulyPublicLink } from '$lib/utils/huly';
+import {
+	fetchHulyDocument,
+	fetchDocumentContent,
+	fetchCard,
+	fetchCardContent,
+	getHulyPublicLink
+} from '$lib/utils/huly';
 import { env } from '$env/dynamic/private';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -9,26 +15,45 @@ export const load: PageServerLoad = async ({ params }) => {
 	}
 
 	const docId = params.docId;
-	const doc = await fetchHulyDocument(docId);
 
-	if (!doc) {
-		throw error(404, 'Document not found');
-	}
+	// Try card first, then document
+	let title = '';
+	let content = '';
+	let modifiedOn = 0;
+	let createdOn = 0;
+	let comments = 0;
 
-	// REST API strips _id when queried by it, so ensure it's set
-	doc._id = doc._id || docId;
-
-	// Try to fetch the rendered content
-	let htmlContent = '';
-	try {
-		htmlContent = await fetchDocumentContent(doc);
-	} catch (err) {
-		console.error('Failed to fetch document content:', err);
+	const card = await fetchCard(docId);
+	if (card) {
+		card._id = card._id || docId;
+		title = card.title || '';
+		modifiedOn = card.modifiedOn || 0;
+		createdOn = card.createdOn || 0;
+		try {
+			content = await fetchCardContent(card);
+		} catch (err) {
+			console.error('Failed to fetch card content:', err);
+		}
+	} else {
+		const doc = await fetchHulyDocument(docId);
+		if (!doc) {
+			throw error(404, 'Document not found');
+		}
+		doc._id = doc._id || docId;
+		title = doc.title || '';
+		modifiedOn = doc.modifiedOn || 0;
+		createdOn = doc.createdOn || 0;
+		comments = doc.comments || 0;
+		try {
+			content = await fetchDocumentContent(doc);
+		} catch (err) {
+			console.error('Failed to fetch document content:', err);
+		}
 	}
 
 	return {
-		document: { ...doc, id: docId },
-		htmlContent,
-		publicLink: getHulyPublicLink(docId, doc.title)
+		document: { id: docId, title, modifiedOn, createdOn, comments, content: !!content },
+		htmlContent: content,
+		publicLink: getHulyPublicLink(docId, title)
 	};
 };
