@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	}
 
 	return {
-		document: doc,
+		document: { ...doc, id: doc._id },
 		htmlContent,
 		publicLink: getHulyPublicLink(doc._id)
 	};

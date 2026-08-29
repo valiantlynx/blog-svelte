@@ -63,9 +63,9 @@
 					All
 				</button>
 				{#each data.teamspaces as ts}
-					<button
-						class="btn btn-sm {selectedTeamspace === ts._id ? 'btn-primary' : 'btn-ghost'}"
-						onclick={() => (selectedTeamspace = ts._id)}
+				<button
+					class="btn btn-sm {selectedTeamspace === ts.id ? 'btn-primary' : 'btn-ghost'}"
+					onclick={() => (selectedTeamspace = ts.id)}
 					>
 						{ts.name}
 					</button>
@@ -85,7 +85,7 @@
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
 				{#each filteredDocs as doc}
 					<a
-						href="/huly/{doc._id}"
+						href="/huly/{doc.id}"
 						class="card bg-base-200 hover:bg-base-300 transition-colors cursor-pointer"
 					>
 						<div class="card-body">

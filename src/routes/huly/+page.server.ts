@@ -22,8 +22,8 @@ export const load: PageServerLoad = async () => {
 
 		return {
 			configured: true,
-			documents,
-			teamspaces,
+			documents: documents.map((d) => ({ ...d, id: d._id })),
+			teamspaces: teamspaces.map((t) => ({ ...t, id: t._id })),
 			error: null
 		};
 	} catch (err: unknown) {
